@@ -52,7 +52,9 @@ function ground(dt,I,E){ S.tOn+=dt; const s=S.s; if(s.y>.8&&!I.F)S.press='B'; //
   const pr=S.press, ot=pr==='F'?'B':'F', held=!!I[pr], flo=s.y>.55; S.suck=held&&!S.kick;
   /* 脚だけのジャンプ：ファンは回さず、花びらで面を押して離れる。跳ぶ前から押していたボタンは、押し直すまでファンを回さない（面に着けば張り付く） */
   if(S.lq>0&&!S.kick){ S.lq=0; S.kick=S.leg=S.bal=true; S.suck=false; S.launch=null; S.vh=LEG.v; S.hop={t:.3,m:held?pr:null}; S.ev.push(['leg']); }
-  if(!S.kick&&I[ot]&&(I[ot+'P']||(!held&&S.tOn>.12))){ S.kick=true; S.vh=3+5*(I.tk===undefined?1:I.tk); S.launch={b:ot,t:.34,d:s.clone()}; S.ev.push(['jump']); }
+  if(!S.kick&&I[ot]&&(I[ot+'P']||(!held&&S.tOn>.12))){
+    if(I.sep){ S.vh=0; leave(); S.qa=.12; S.launch={b:ot,t:.34,d:s.clone()}; S.ev.push(['off']); return; } // 脚は使わず、ファンの力だけで離れる
+    S.kick=true; S.vh=3+5*(I.tk===undefined?1:I.tk); S.launch={b:ot,t:.34,d:s.clone()}; S.ev.push(['jump']); }
   if(!held&&!flo&&!S.kick){ S.grace+=dt; if(S.grace>.09){ S.vh=.8; leave(); S.ev.push(['off']); return; } } else S.grace=0;
   const sp0=S.v.length(), d=stick(I,s), has=d.lengthSq()>.0016, base=held?TUNE.grip:TUNE.run, top=S.burst>0?Math.max(sp0,base):Math.max(base,sp0-10*dt), w=d.multiplyScalar(top), gt=flat(_b.set(0,-E.g,0).clone(),s);
   if(held&&has&&!flo)w.addScaledVector(gt,.35); // 登りは少し遅く、下りは少し速い
