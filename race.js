@@ -1,10 +1,11 @@
-/* レース。河原に輪を14個。1つめの輪をくぐると計測が始まり、全部を順番にくぐって1つめに戻ると1周 */
+/* レース。コロニーの街（colony.js）に輪を14個。1つめの輪をくぐると計測が始まり、全部を順番にくぐって1つめに戻ると1周 */
 const RR=2.5, RT=.15; // 輪の半径 / 太さ
 const RINGS=[[0,3.4,0, 0,-1],[-8,4.2,-32, -.2,-1],[-34,4.2,-66, -.8,-.6],[-68,6,-74, -.7,.7],[-72,6,-36, .3,1],[-42,5,-4, 1,.3],[8,8,-14, 1,0],[42,5,-14, 1,-.1],[75,3.4,-17, 1,0],[93,11,-42, -.5,-1],[60,14,-52, -1,.2],[24,7,-28, -.6,.9],[22,5,14, 0,1],[8,5,32, -.7,-.7]].map(([x,y,z,a,b])=>({c:V(x,y,z),n:V(a,0,b).normalize()}));
 const ringD=o=>(x,y,z)=>{ const dx=x-o.c.x,dy=y-o.c.y,dz=z-o.c.z,a=dx*o.n.x+dz*o.n.z,l=dx*o.n.z-dz*o.n.x; return Math.min(Math.hypot(Math.hypot(l,dy)-RR,a)-RT,Math.max(Math.hypot(dx,dz)-.07,y-(o.c.y-RR))); };
 const under=o=>Math.abs(o.c.x-60)<1||o===RINGS[9]||o===RINGS[8]; // 支柱を付けない輪
-STAGES.race={name:'レース',z:20,out:true,edge:230,top:160,marks:null,dist:[DIST_K[0],DIST_K[1],DIST_K[2],...KB.filter(o=>!/^g/.test(o.no)).map(boxD),...TREES.map(t=>(x,y,z)=>Math.min(Math.hypot(x-t[0],y-t[3],z-t[1])-t[2],Math.max(Math.hypot(x-t[0],z-t[1])-.38,y-t[3]))),...RINGS.map(o=>under(o)?(x,y,z)=>{const dx=x-o.c.x,dy=y-o.c.y,dz=z-o.c.z,a=dx*o.n.x+dz*o.n.z,l=dx*o.n.z-dz*o.n.x;return Math.hypot(Math.hypot(l,dy)-RR,a)-RT;}:ringD(o))]};
-STAGES.kawara.out=true;
+const RINGD=RINGS.map(o=>under(o)?(x,y,z)=>{const dx=x-o.c.x,dy=y-o.c.y,dz=z-o.c.z,a=dx*o.n.x+dz*o.n.z,l=dx*o.n.z-dz*o.n.x;return Math.hypot(Math.hypot(l,dy)-RR,a)-RT;}:ringD(o));
+STAGES.race={name:'レース',z:20,out:true,river:true,edge:230,top:160,marks:null,dist:[DIST_K[0],DIST_K[1],DIST_K[2],...KB.filter(o=>!/^g/.test(o.no)).map(boxD),...TREES.map(t=>(x,y,z)=>Math.min(Math.hypot(x-t[0],y-t[3],z-t[1])-t[2],Math.max(Math.hypot(x-t[0],z-t[1])-.38,y-t[3]))),...RINGD]};
+STAGES.kawara.out=STAGES.kawara.river=true;
 S.rc={next:0,run:false,t:0,last:0,laps:0,miss:0}; const isRace=()=>STG===STAGES.race; let rPrev=null;
 function raceReset(){ Object.assign(S.rc,{next:0,run:false,t:0,laps:0}); rPrev=null; }
 /* 輪の面を、正しい向きで、輪の内側を通ったか */

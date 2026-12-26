@@ -33,6 +33,9 @@ function stick(I,up){ if(S.rot||!S.on)return screen(I,up);
 function land(s,btn,I){ S.on=true; S.kick=S.leg=S.bal=false; S.hop=null; S.launch=null; S.ctl=null; S.grace=0; S.s.copy(s); const nb=_b.copy(Y1).applyQuaternion(S.Q); S.side=nb.dot(s)>=0?1:-1; const vn=S.v.dot(s); S.h=Math.max(0,gap(S.p.x,S.p.y,S.p.z,RC)); S.vh=Math.max(-9,Math.min(0,vn)); flat(S.v,s);
   if(btn&&vn<-3){ const d=stick(I,s); if(d.lengthSq()>.04)S.v.addScaledVector(d.normalize(),-vn*.7); } // ぶつかる勢いを、面に沿って走る勢いに変える
   S.press=btn||'B'; S.f.copy(DIR[0]).applyQuaternion(S.Q); flat(S.f,s); if(S.f.lengthSq()<.01)S.f.copy(flat(S.cam.f.clone(),s)); S.f.normalize(); const ex=frame(_b.copy(s).multiplyScalar(S.side).clone(),S.f,new THREE.Quaternion()); S.Qe.copy(S.Q).multiply(ex.invert()); S.tOn=0; S.ev.push(['land',-vn]); }
+/* いちばん近い面がレースの輪か。輪には、ZL（逆回転）を押しているときだけ張り付く */
+function onRing(){ if(typeof isRace!=='function'||!isRace())return false; const p=S.p; let r=9; RINGS.forEach((o,i)=>{ if(Math.hypot(p.x-o.c.x,p.z-o.c.z)<7)r=Math.min(r,RINGD[i](p.x,p.y,p.z)); }); return r<4&&!ACT.some(f=>f(p.x,p.y,p.z)<r-.05); }
+const footing=()=>S.on||(normalAt(S.p,RC,V(0,0,0)).y>.55&&gap(S.p.x,S.p.y,S.p.z,RC)<1.3&&!onRing()); // 脚が床に届く高さか
 function leave(){ S.on=false; S.suck=false; S.ctl=null; S.qa=-1.13; S.kick=S.leg=false; S.v.addScaledVector(S.s,S.vh); S.tAir=0; }
 /* 噴射。向き d へ一気に加速する。横向きの勢いは少し残す */
 function boost(d){ if(S.gas<1){S.ev.push(['empty']);return;} S.gas-=1; const al=S.v.dot(d); S.v.addScaledVector(d,-al).multiplyScalar(.45).addScaledVector(d,Math.min(TUNE.vmax,Math.max(al,0)+TUNE.boost)); S.burst=.3; S.burstD.copy(d); if(!S.on)S.tuck=.3; S.ev.push(['gas']); }
@@ -49,18 +52,19 @@ function step(dt,I){ if(STG.edge&&(Math.abs(S.p.x)>STG.edge||Math.abs(S.p.z)>STG
   MARKS.forEach((m,i)=>{ if(!S.got[i]&&m.p.distanceTo(S.p)<2.8){ S.got[i]=true; S.ev.push(['mark']); if(S.got.every(x=>x)){S.run=false;S.ev.push(['all']);} } });
 }
 function ground(dt,I,E){ S.tOn+=dt; const s=S.s; if(s.y>.8&&!I.F)S.press='B'; // 床では、いつも「正回転＝離れる、逆回転＝押し付ける」に戻す
-  const pr=S.press, ot=pr==='F'?'B':'F', held=!!I[pr], flo=s.y>.55; S.suck=held&&!S.kick;
+  const pr=S.press, ot=pr==='F'?'B':'F', held=!!I[pr], flo=s.y>.55&&!onRing(); S.suck=held&&!S.kick;
   /* 脚だけのジャンプ：ファンは回さず、花びらで面を押して離れる。跳ぶ前から押していたボタンは、押し直すまでファンを回さない（面に着けば張り付く） */
-  if(S.lq>0&&!S.kick){ S.lq=0; S.kick=S.leg=S.bal=true; S.suck=false; S.launch=null; S.vh=LEG.v; S.hop={t:.3,m:held?pr:null}; S.ev.push(['leg']); }
+  if(S.lq>0&&!S.kick){ S.lq=0; S.kick=S.leg=S.bal=true; S.suck=false; S.launch=null; S.vh=LEG.v; S.hl=Math.max(.92,S.h+.7); S.hop={t:.3,m:held?pr:null}; S.ev.push(['leg']); }
   if(!S.kick&&I[ot]&&(I[ot+'P']||(!held&&S.tOn>.12))){
     if(I.sep){ S.vh=0; leave(); S.qa=.12; S.launch={b:ot,t:.34,d:s.clone()}; S.ev.push(['off']); return; } // 脚は使わず、ファンの力だけで離れる
     S.kick=true; S.vh=3+5*(I.tk===undefined?1:I.tk); S.launch={b:ot,t:.34,d:s.clone()}; S.ev.push(['jump']); }
   if(!held&&!flo&&!S.kick){ S.grace+=dt; if(S.grace>.09){ S.vh=.8; leave(); S.ev.push(['off']); return; } } else S.grace=0;
   const sp0=S.v.length(), d=stick(I,s), has=d.lengthSq()>.0016, base=held?TUNE.grip:TUNE.run, top=S.burst>0?Math.max(sp0,base):Math.max(base,sp0-10*dt), w=d.multiplyScalar(top), gt=flat(_b.set(0,-E.g,0).clone(),s);
   if(held&&has&&!flo)w.addScaledVector(gt,.35); // 登りは少し遅く、下りは少し速い
-  if(!(S.burst>0&&!has)){ const dv=w.sub(S.v), id=E.idle*9.81; if(sp0<.6){ const a=(held?TUNE.gain*1.4:id)*dt,L=dv.length(); S.v.addScaledVector(dv,L>a?a/L:1); } else { const t=S.v.clone().divideScalar(sp0), al=dv.dot(t), la=dv.addScaledVector(t,-al), L=la.length(), A=(al>0?(held?TUNE.gain:id):(held?(has?TUNE.brake:TUNE.brake*.8):id))*dt, B=(held?TUNE.turn:id*1.25)*dt; S.v.addScaledVector(t,cl(al,-A,A)).addScaledVector(la,L>B?B/L:1); } }
+  if(!(S.burst>0&&!has)){ const dv=w.sub(S.v), id=E.idle*9.81*(I.sep&&!held&&S.h>.15?.05:1); if(sp0<.6){ const a=(held?TUNE.gain*1.4:id)*dt,L=dv.length(); S.v.addScaledVector(dv,L>a?a/L:1); } else { const t=S.v.clone().divideScalar(sp0), al=dv.dot(t), la=dv.addScaledVector(t,-al), L=la.length(), A=(al>0?(held?TUNE.gain:id):(held?(has?TUNE.brake:TUNE.brake*.8):id))*dt, B=(held?TUNE.turn:id*1.25)*dt; S.v.addScaledVector(t,cl(al,-A,A)).addScaledVector(la,L>B?B/L:1); } }
   if(!held)S.v.addScaledVector(gt,dt);
-  if(S.kick){ if(S.leg&&I.leg)S.vh+=LEG.a*dt; S.h+=S.vh*dt; if(S.h>.92){ leave(); return; } } else { const k=11, aH=-k*k*S.h-2*k*S.vh; S.vh+=aH*dt; S.h+=S.vh*dt; if(S.h<0){S.h=0;S.vh=Math.max(0,S.vh);} }
+  if(S.kick){ if(S.leg&&I.leg)S.vh+=LEG.a*dt; S.h+=S.vh*dt; if(S.h>(S.leg?S.hl:.92)){ leave(); return; } } else { const k=11, aH=I.sep&&!held?-E.g*Math.max(0,s.y):-k*k*S.h-2*k*S.vh; // モード5：ZLなしでは吸い寄せず、重さで落ちるだけ
+    S.vh+=aH*dt; S.h+=S.vh*dt; if(S.h<0){S.h=0;S.vh=Math.max(0,S.vh);} }
   const sp=S.v.length(), old=s.clone(); S.p.addScaledVector(S.v,dt); for(let k=0;k<3;k++){ normalAt(S.p,RC,s); S.p.addScaledVector(s,S.h-gap(S.p.x,S.p.y,S.p.z,RC)); } normalAt(S.p,RC,s);
   carry(S.v,old,s,S.f); flat(S.v,s); if(sp>.001)S.v.setLength(sp); carry(S.f,old,s,S.f); flat(S.f,s).normalize();
   if(sp>.6){ const t=S.v.clone().normalize(); let e=Math.atan2(_b.crossVectors(S.f,t).dot(s),S.f.dot(t)); const T=2*Math.PI/3; e-=Math.round(e/T)*T; S.f.applyAxisAngle(s,e*damp(5*Math.min(1,sp/4),dt)); } // いちばん近い花びらを前へ
@@ -75,16 +79,17 @@ function air(dt,I,E){ S.tAir+=dt; const G=E.g, a=V(0,0,0), st=stick(I,Y1), has=s
   else if(has&&hv.dot(st)<11) a.copy(st).multiplyScalar(4.5);
   if(on){ const h=Math.hypot(a.x,a.z), m=1.9*Math.max(3,Math.abs(a.y)), q=h>m?m/h:1; up=V(a.x*q,a.y,a.z*q); if(up.lengthSq()<.01)up.set(0,F?1:-1,0); up.normalize(); } else if(has) up=V(a.x*.06,1,a.z*.06).normalize();
   // 押している間は、近くの面が吸い寄せる。壁は、そちらへ向かっているときだけ（意図しない張り付きを防ぐ）
-  const g0=gap(S.p.x,S.p.y,S.p.z,RC), n0=normalAt(S.p,RC,V(0,0,0)), fl=n0.y>.55, ce=n0.y<-.55, btn=gF&&gB?null:fl?(gB?'B':null):ce?(gF?'F':null):gF?'F':gB?'B':null, wish=!!btn&&!S.launch&&!(S.hop&&(S.hop.t>0||S.v.dot(n0)>0))&&(fl||ce||st.dot(n0)<-.3||S.v.dot(n0)<-3||(!has&&g0<.6));
+  const g0=gap(S.p.x,S.p.y,S.p.z,RC), n0=normalAt(S.p,RC,V(0,0,0)), fl=n0.y>.55, ce=n0.y<-.55, ring=onRing(), btn=I.sep?(gB&&!mF?'B':null):ring?(gB?'B':gF&&I.grip?'F':null):gF&&gB?null:fl?(gB?'B':null):ce?(gF?'F':null):gF?'F':gB?'B':null, wish=!!btn&&!S.launch&&!(S.hop&&(S.hop.t>0||S.v.dot(n0)>0))&&(fl||ce||st.dot(n0)<-.3||S.v.dot(n0)<-3||(!has&&g0<.6));
+  if(I.sep&&wish&&g0<2.6&&n0.y<.55&&S.v.dot(n0)<3){ a.y=Math.max(a.y,0)+G; if(ce)up=V(0,1,0); } // 壁と天井では、下へ押す代わりに面へ吸い付く
   if(wish&&g0<2.6) a.addScaledVector(n0,-15*(1-g0/2.6)-2);
   S.push=on?cl(a.length()/TUNE.lift,.35,1):up?.2:0; if(up)S.wind.copy(up).negate();
   S.v.addScaledVector(a,dt); S.v.y-=G*dt; const vm=S.v.length(); if(vm>25)S.v.multiplyScalar(1-(vm-25)*.55*dt/vm*2); if(vm>TUNE.vmax)S.v.setLength(TUNE.vmax); S.p.addScaledVector(S.v,dt);
   // 面が近いときは、面と平行になるように体を向けて、花びらを先に出す
-  const g=gap(S.p.x,S.p.y,S.p.z,RC), s=normalAt(S.p,RC,V(0,0,0)), vn=S.v.dot(s), flr=s.y>.55, can=flr?(!F||vn<-4):wish; let t=up||Y1.clone(), k=0; if(vn<-.3&&(can||flr)){ const tt=g/Math.max(1,-vn); k=ez(cl(1-(tt-.08)/.34,0,1)); } if(can&&S.tAir>.2)k=Math.max(k,ez(cl((1.9-g)/1.2,0,1)));
+  const g=gap(S.p.x,S.p.y,S.p.z,RC), s=normalAt(S.p,RC,V(0,0,0)), vn=S.v.dot(s), flr=s.y>.55, can=flr&&!ring?(!F||vn<-4):wish; let t=up||Y1.clone(), k=0; if(vn<-.3&&(can||flr&&!ring)){ const tt=g/Math.max(1,-vn); k=ez(cl(1-(tt-.08)/.34,0,1)); } if(can&&S.tAir>.2)k=Math.max(k,ez(cl((1.9-g)/1.2,0,1)));
   const nb=Y1.clone().applyQuaternion(S.Q), sgn=x=>nb.dot(x)>=0?1:-1, tb=t.clone().multiplyScalar(sgn(t)); if(k>0)tb.lerp(s.clone().multiplyScalar(sgn(s)),k); tb.normalize(); S.side=sgn(k>.4?s:t);
   const f=DIR[0].clone().applyQuaternion(S.Q); S.Q.slerp(frame(tb,flat(f.clone(),tb).lengthSq()>.01?f:S.cam.f.clone(),new THREE.Quaternion()),damp(k>.3?16:9,dt)); S.fan.fill(on?sgn(up):0);
   S.qa=k>0?-.62*k+(-.08)*(1-k):S.tuck>0?.55:on?-.10:.12;
-  if(can&&g<.7+cl(-vn*.02,0,.5)&&vn<.2&&S.tAir>.13&&!S.launch){ land(s,flr?(gB?'B':null):btn,I); return; }
+  if(can&&g<.7+cl(-vn*.02,0,.5)&&vn<.2&&S.tAir>.13&&!S.launch){ land(s,flr&&!ring?(gB?'B':null):btn,I); return; }
   if(g<0){ S.p.addScaledVector(s,-g); if(vn<0)S.v.addScaledVector(s,-1.2*vn); }
   S.gas=Math.min(SHOTS,S.gas+dt/9);
 }
@@ -96,11 +101,11 @@ function acroLook(q){ return V(0,Math.sin(ACRO.tilt),-Math.cos(ACRO.tilt)).apply
 function acroAir(dt,I,E){ S.tAir+=dt; S.launch=null; const c=S.cam, k=I.st||{x:0,y:0,yaw:0,th:0}, G=E.g; if(!S.aq){ S.aq=frame(c.u,c.f,new THREE.Quaternion()); }
   const q=S.aq, spin=(x,y,z,a)=>q.multiply(_q.setFromAxisAngle(_a.set(x,y,z),a)); spin(0,0,1,-curve(k.x)*ACRO.roll*dt); spin(1,0,0,-curve(k.y)*ACRO.pitch*dt); spin(0,1,0,-curve(k.yaw)*ACRO.yaw*dt); q.normalize();
   if(k.level){ const f=V(0,0,-1).applyQuaternion(q); if(Math.hypot(f.x,f.z)<.2)f.copy(c.f); f.y=0; if(f.lengthSq()<.01)f.set(0,0,-1); q.slerp(frame(Y1,f.normalize(),new THREE.Quaternion()),damp(9,dt)); S.v.multiplyScalar(Math.exp(-1.2*dt)); }
-  const up=V(0,1,0).applyQuaternion(q), th=S.hop&&S.hop.m?0:k.th; if(th>.05)S.bal=false; const T=S.bal?0:th>=0?G+th*(.35+.65*th)*(ACRO.lift-G):I.sep?G+th*(.35-.65*th)*(ACRO.lift+G):G*(1+th), sp=S.v.length(); S.v.addScaledVector(up,T*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(.26+.008*sp)*dt)); if(sp>TUNE.vmax)S.v.setLength(TUNE.vmax);
-  const g0=gap(S.p.x,S.p.y,S.p.z,RC); const gr=I.grip&&!(S.hop&&(S.hop.t>0||S.v.dot(normalAt(S.p,RC,V(0,0,0)))>0)); if(gr&&g0<2.6)S.v.addScaledVector(normalAt(S.p,RC,V(0,0,0)),-(15*(1-g0/2.6)+2)*dt); // ZL：近くの面が吸い寄せる
+  const up=V(0,1,0).applyQuaternion(q), th=S.hop&&S.hop.m?0:k.th; if(th>.05)S.bal=false; const nz=normalAt(S.p,RC,V(0,0,0)), pull=I.sep&&I.grip&&gap(S.p.x,S.p.y,S.p.z,RC)<2.6&&S.v.dot(nz)<3&&up.dot(nz)<.5; const T=S.bal||pull?0:th>=0?G+th*(.35+.65*th)*(ACRO.lift-G):I.sep?G+th*(.35-.65*th)*(ACRO.lift+G):G*(1+th), sp=S.v.length(); S.v.addScaledVector(up,T*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(.26+.008*sp)*dt)); if(sp>TUNE.vmax)S.v.setLength(TUNE.vmax);
+  const g0=gap(S.p.x,S.p.y,S.p.z,RC); const gr=I.grip&&!(S.hop&&(S.hop.t>0||S.v.dot(normalAt(S.p,RC,V(0,0,0)))>0)); if(gr&&g0<2.6)S.v.addScaledVector(normalAt(S.p,RC,V(0,0,0)),-(15*(1-g0/2.6)+2+(pull?G:0))*dt); // ZL：近くの面が吸い寄せる
   S.p.addScaledVector(S.v,dt); S.push=cl(Math.abs(T)/ACRO.lift,0,1); S.wind.copy(up).multiplyScalar(T<0?1:-1); S.side=1; S.Q.slerp(q,damp(26,dt)); S.fan.fill(T>.05?1:T<-.05?-1:0); S.qa=S.tuck>0?.55:-.06; // I.sep（モード5）：ZLは力を抜くだけでなく、逆回転で機体の下へ押す
-  const g=gap(S.p.x,S.p.y,S.p.z,RC), n=normalAt(S.p,RC,V(0,0,0)), vn=S.v.dot(n), fl=n.y>.55;
-  if(g<(S.lq>0?.9:.7)&&vn<.2&&S.tAir>.25&&(gr||S.lq>0||(fl&&(S.bal||(up.y>.6&&vn>-7&&k.th<.1))))){ c.u.copy(up); c.f.copy(V(0,0,-1).applyQuaternion(q)); flat(c.f,c.u).normalize(); land(n,I.grip?(n.y<-.55?'F':'B'):null,I); return; }
+  const g=gap(S.p.x,S.p.y,S.p.z,RC), n=normalAt(S.p,RC,V(0,0,0)), vn=S.v.dot(n), fl=n.y>.55, ring=onRing();
+  if(g<(S.lq>0&&fl?1.3:I.sep&&gr?1.6:.7)&&vn<(S.lq>0?1.5:.2)&&S.tAir>.25&&(gr||!ring&&(S.lq>0&&fl||(!I.sep||g<.15)&&fl&&(S.bal||(up.y>.6&&vn>-7&&k.th<.1))))){ c.u.copy(up); c.f.copy(V(0,0,-1).applyQuaternion(q)); flat(c.f,c.u).normalize(); land(n,I.grip?(n.y<-.55&&!ring&&!I.sep?'F':'B'):null,I); return; }
   if(g<0){ S.p.addScaledVector(n,-g); if(vn<0){ S.v.addScaledVector(n,-1.35*vn); if(vn<-3)S.ev.push(['land',-vn]); } }
   S.gas=Math.min(SHOTS,S.gas+dt/5); }
 function rollBalls(){ const P=[0,1,2].map(i=>ballAt(i,S.qs[i],V(0,0,0))); if(S.bp) P.forEach((b,i)=>{ if(gap(b.x,b.y,b.z,RB)>.03)return; const d=b.clone().sub(S.bp[i]), n=normalAt(b,RB,V(0,0,0)); flat(d,n); const L=d.length(); if(L<1e-5||L>.8)return; const ax=n.cross(d).normalize(); S.roll[i].premultiply(new THREE.Quaternion().setFromAxisAngle(ax,L/BR)); }); S.bp=P; }

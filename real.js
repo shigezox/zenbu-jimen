@@ -19,7 +19,7 @@ function realStep(dt,I){ focusWorld(S.p); S.time+=S.run?dt:0; S.tAir+=dt; S.on=f
   const up=V(0,1,0).applyQuaternion(q), sp=S.v.length(); S.v.addScaledVector(up,S.rt*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(REAL.d1+REAL.d2*sp)*dt)); S.p.addScaledVector(S.v,dt); S.push=S.rt/REAL.tmax;
   const g=rgap(); S.rest=false; if(g<.012){ const n=normalAt(S.p,.02,V(0,0,0)), vn=S.v.dot(n); if(g<0)S.p.addScaledVector(n,-g);
     if(vn<0){ S.v.addScaledVector(n,-(vn<-1?1.35:1)*vn); if(vn<-REAL.crash&&!S.down){ S.down=true; S.rw.set(n.z*9+S.v.z,S.v.x*.5,-n.x*9-S.v.x).clampLength(4,16); S.ev.push(['crash',-vn]); } else if(vn<-1.2)S.ev.push(['land',-vn]); }
-    if(STG.out&&S.p.y<.12&&S.p.z<RIVER.z1&&S.p.z>RIVER.z0){ if(!S.wet)S.ev.push(['wet']); S.down=S.wet=true; S.v.multiplyScalar(.2); } // 川に落ちた
+    if(STG.river&&S.p.y<.12&&S.p.z<RIVER.z1&&S.p.z>RIVER.z0){ if(!S.wet)S.ev.push(['wet']); S.down=S.wet=true; S.v.multiplyScalar(.2); } // 川に落ちた
     if(n.y>.6){ S.rest=true; const t=flat(S.v.clone(),n); S.v.addScaledVector(t,-damp(S.down?3:T<=G*1.02?5:.4,dt)); if(!S.down&&T<=G*1.02)q.slerp(frame(n,Math.abs(f.dot(n))<.95?f:S.cam.f.clone(),new THREE.Quaternion()),damp(12,dt)); } }
   const c=S.cam, h=V(-Math.sin(S.rh),0,-Math.cos(S.rh)); c.u.copy(Y1); c.f.lerp(h,damp(6,dt)); if(c.f.lengthSq()<.01)c.f.copy(h); flat(c.f,Y1).normalize(); c.look.copy(c.f); c.focus=S.p.clone(); const back=c.f.clone().multiplyScalar(-1.5).add(V(0,.45,0)), L=back.length(); back.divideScalar(L); c.d=Math.max(.3,Math.min(L,cast(S.p,back,L+.1)-.1)); c.pos.copy(S.p).addScaledVector(back,c.d);
   MARKS.forEach((m,i)=>{ if(!S.got[i]&&m.p.distanceTo(S.p)<2.8){ S.got[i]=true; S.ev.push(['mark']); if(S.got.every(x=>x)){S.run=false;S.ev.push(['all']);} } }); }

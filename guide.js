@@ -1,17 +1,16 @@
-/* レースの光の筋。輪の中心を順番に、向きを合わせて通るなめらかな線。飛ぶ道の少し下に描いて、道のように見せる */
-const GD=.6, GN=48, GMAX=150; // 線を下げる量 / 1区間の刻み / 描く本数の上限
+/* レースの光の筋。輪の中心を順番に、向きを合わせて通るなめらかな線。おすすめのコースとして、いつも同じ場所に固定する。飛ぶ道の少し下に描いて、道のように見せる */
+const GD=.6, GN=48, GMAX=480; // 線を下げる量 / 1区間の刻み / 描く本数の上限
 const gHerm=(a,ta,b,tb,t)=>{ const u=t*t,w=u*t; return a.clone().multiplyScalar(2*w-3*u+1).addScaledVector(ta,w-2*u+t).addScaledVector(b,3*u-2*w).addScaledVector(tb,w-u); };
 const gCurve=(a,na,b,nb,k,n=GN)=>{ const L=a.distanceTo(b)*(k||1), ta=na.clone().multiplyScalar(L), tb=nb.clone().multiplyScalar(L); return [...Array(n+1)].map((_,i)=>gHerm(a,ta,b,tb,i/n)); };
 const GK={1:.8,2:.8,3:1.2,5:.8,6:.9,7:.8,8:.8,9:1.4,10:1.1,11:.8,12:.9}; // 区間ごとのふくらみ。曲がりがきつくならない値
 const GVIA={13:[[V(22,5,26),V(0,0,1)],[V(13.8,5,34.2),V(-1,0,0)]]}; // 最後の折り返しは、まっすぐ行ってから半径8mで回る
 const LEGS=RINGS.map((o,i)=>{ const p=RINGS[(i+RINGS.length-1)%RINGS.length]; const q=[[p.c,p.n],...(GVIA[i]||[]),[o.c,o.n]]; return q.slice(1).flatMap((b,j)=>{ const c=gCurve(...q[j],...b,GVIA[i]?1.1:GK[i],GVIA[i]?16:GN); return j?c.slice(1):c; }); }); // i番の輪へ向かう区間
 const LEAD=gCurve(V(0,2,20),V(0,0,-1),RINGS[0].c,RINGS[0].n);
-S.guide=true; let gOff=false, gFlow=0;
-/* いまいる場所から先の点の列。道から大きく外れたら、機体から次の輪へ線を引き直す */
-function guidePath(){ const r=S.rc, N=RINGS.length, leg=!r.run&&r.next===0?LEAD:LEGS[r.next]; let bi=0,bd=1e9; leg.forEach((p,i)=>{ const d=p.distanceToSquared(S.p); if(d<bd){bd=d;bi=i;} }); bd=Math.sqrt(bd); const o=RINGS[r.next], past=S.p.clone().sub(o.c).dot(o.n)>1; if(gOff?bd<4&&!past:bd>7||past&&bi>=leg.length-2)gOff=!gOff;
-  let a; if(gOff){ const f=V(S.v.x,0,S.v.z); if(f.lengthSq()<4)f.set(0,0,-1).applyQuaternion(S.real?S.rq:S.Q).setY(0); if(f.lengthSq()<.01)f.copy(o.n); a=gCurve(S.p,f.normalize(),o.c,o.n); } else a=leg.slice(bi); return [a,LEGS[(r.next+1)%N]]; }
+S.guide=true; let gFlow=0; const thin=L=>L.filter((_,i)=>i%2===0||i===L.length-1), WAYS=LEGS.map(thin), WLEAD=thin(LEAD);
+/* 1周ぶんの線。機体の場所では変わらない。これから通る2区間だけ太くする。スタート前は、1つめの輪までの線も出す */
+function guidePath(){ const r=S.rc, N=RINGS.length, go=!r.run&&r.next===0, out=WAYS.map((p,i)=>({p,w:i===(go?1:r.next)||(!go&&i===(r.next+1)%N)?1:.5})); if(go)out.push({p:WLEAD,w:1}); return out; }
 function buildGuide(mat){ const n=GMAX*2*6, P=new Float32Array(n*3), g=new THREE.BufferGeometry(), part=new Float32Array(n).fill(251); part.fill(250,GMAX*6); g.setAttribute('position',new THREE.BufferAttribute(P,3)); g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(n*3).fill(.577),3)); g.setAttribute('tone',new THREE.BufferAttribute(new Float32Array(n).fill(TONE.air),1)); g.setAttribute('part',new THREE.BufferAttribute(part,1)); const m=new THREE.Mesh(g,mat); m.frustumCulled=false; return m; }
 /* 青い光の帯の上を、白い光が進む向きへ流れる */
-function drawGuide(m,cp,dt){ const paths=!S.guide?null:isRace()?guidePath():isDrill()?drillPath():null; m.visible=!!paths; if(!paths)return; gFlow=(gFlow+dt*9)%6; const P=m.geometry.attributes.position.array; P.fill(0); let k=0; const e=V(0,0,0), v=V(0,0,0), s=V(0,0,0);
+function drawGuide(m,cp,dt){ const paths=!S.guide?null:isRace()?guidePath():isDrill()?(drillPath()||[]).map((p,i)=>({p,w:i?.55:1})):null; m.visible=!!paths&&paths.length>0; if(!m.visible)return; gFlow=(gFlow+dt*9)%6; const P=m.geometry.attributes.position.array; P.fill(0); let k=0; const e=V(0,0,0), v=V(0,0,0), s=V(0,0,0);
   const seg=(slot,a,b,wa,wb,lift)=>{ e.subVectors(b,a); const q=(p,w,sg)=>{ v.subVectors(cp,p); const D=v.length(); s.crossVectors(e,v).normalize().multiplyScalar(w*sg); return [p.x+s.x+v.x/D*lift*D,p.y+s.y+v.y/D*lift*D,p.z+s.z+v.z/D*lift*D]; }; const A=q(a,wa,1),B=q(a,wa,-1),C=q(b,wb,1),E=q(b,wb,-1); P.set([...A,...B,...C,...C,...B,...E],slot*18); };
-  let run=0; paths.forEach((path,li)=>{ let p0=null,w0=0; path.forEach(q=>{ const p=q.clone(); p.y=Math.max(.12,p.y-GD); const D=p.distanceTo(cp), w=(li?.55:1)*(.05+.0055*D)*Math.min(1,Math.max(0,(D-.5)/1.2)); if(p0&&k<GMAX){ const L=p.distanceTo(p0); if(L>1e-3){ seg(k,p0,p,w0,w,0); const ph=((run-gFlow)%6+6)%6, a=ph<2.4?0:6-ph, z=ph<2.4?2.4-ph:a+2.4; if(a<L){ const f=x=>p0.clone().lerp(p,Math.min(1,x/L)); seg(GMAX+k,f(a),f(z),(w0+(w-w0)*a/L)*.5,(w0+(w-w0)*Math.min(1,z/L))*.5,.004); } run+=L; k++; } } p0=p; w0=w; }); }); m.geometry.attributes.position.needsUpdate=true; }
+  let run=0; paths.forEach(({p:path,w:wd})=>{ let p0=null,w0=0; path.forEach(q=>{ const p=q.clone(); p.y=Math.max(.12,p.y-GD); const D=p.distanceTo(cp), w=wd*(.05+.0055*D)*Math.min(1,Math.max(0,(D-.5)/1.2)); if(p0&&k<GMAX){ const L=p.distanceTo(p0); if(L>1e-3){ seg(k,p0,p,w0,w,0); const ph=((run-gFlow)%6+6)%6, a=ph<2.4?0:6-ph, z=ph<2.4?2.4-ph:a+2.4; if(a<L){ const f=x=>p0.clone().lerp(p,Math.min(1,x/L)); seg(GMAX+k,f(a),f(z),(w0+(w-w0)*a/L)*.5,(w0+(w-w0)*Math.min(1,z/L))*.5,.004); } run+=L; k++; } } p0=p; w0=w; }); }); m.geometry.attributes.position.needsUpdate=true; }
