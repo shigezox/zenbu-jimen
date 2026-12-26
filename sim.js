@@ -73,7 +73,7 @@ function air(dt,I,E){ S.tAir+=dt; const G=E.g, a=V(0,0,0), st=stick(I,Y1), has=s
   else if(on){ const T=TUNE; if(has)lim(a.copy(st).multiplyScalar(T.airV*(F?1:.85)).sub(hv).multiplyScalar(2.6),T.airA*(F?1:.7)); else lim(a.copy(hv).multiplyScalar(-.9),6); // 傾けて進む
     const tk=I.tk===undefined?1:I.tk, vt=(F?(has?T.climb*.62:T.climb):-T.dive)*tk; a.y=F?G+cl((vt-S.v.y)*4,-Math.max(G*.5,10*(1-tk)),T.lift-G):cl((vt-S.v.y)*4+G,-T.lift,0); }
   else if(has&&hv.dot(st)<11) a.copy(st).multiplyScalar(4.5);
-  if(on){ const h=Math.hypot(a.x,a.z), m=1.9*Math.max(3,Math.abs(a.y)), q=h>m?m/h:1; up=V(a.x*q,a.y,a.z*q).normalize(); } else if(has) up=V(a.x*.06,1,a.z*.06).normalize();
+  if(on){ const h=Math.hypot(a.x,a.z), m=1.9*Math.max(3,Math.abs(a.y)), q=h>m?m/h:1; up=V(a.x*q,a.y,a.z*q); if(up.lengthSq()<.01)up.set(0,F?1:-1,0); up.normalize(); } else if(has) up=V(a.x*.06,1,a.z*.06).normalize();
   // 押している間は、近くの面が吸い寄せる。壁は、そちらへ向かっているときだけ（意図しない張り付きを防ぐ）
   const g0=gap(S.p.x,S.p.y,S.p.z,RC), n0=normalAt(S.p,RC,V(0,0,0)), fl=n0.y>.55, ce=n0.y<-.55, btn=gF&&gB?null:fl?(gB?'B':null):ce?(gF?'F':null):gF?'F':gB?'B':null, wish=!!btn&&!S.launch&&!(S.hop&&(S.hop.t>0||S.v.dot(n0)>0))&&(fl||ce||st.dot(n0)<-.3||S.v.dot(n0)<-3||(!has&&g0<.6));
   if(wish&&g0<2.6) a.addScaledVector(n0,-15*(1-g0/2.6)-2);
@@ -96,11 +96,11 @@ function acroLook(q){ return V(0,Math.sin(ACRO.tilt),-Math.cos(ACRO.tilt)).apply
 function acroAir(dt,I,E){ S.tAir+=dt; S.launch=null; const c=S.cam, k=I.st||{x:0,y:0,yaw:0,th:0}, G=E.g; if(!S.aq){ S.aq=frame(c.u,c.f,new THREE.Quaternion()); }
   const q=S.aq, spin=(x,y,z,a)=>q.multiply(_q.setFromAxisAngle(_a.set(x,y,z),a)); spin(0,0,1,-curve(k.x)*ACRO.roll*dt); spin(1,0,0,-curve(k.y)*ACRO.pitch*dt); spin(0,1,0,-curve(k.yaw)*ACRO.yaw*dt); q.normalize();
   if(k.level){ const f=V(0,0,-1).applyQuaternion(q); if(Math.hypot(f.x,f.z)<.2)f.copy(c.f); f.y=0; if(f.lengthSq()<.01)f.set(0,0,-1); q.slerp(frame(Y1,f.normalize(),new THREE.Quaternion()),damp(9,dt)); S.v.multiplyScalar(Math.exp(-1.2*dt)); }
-  const up=V(0,1,0).applyQuaternion(q), th=S.hop&&S.hop.m?0:k.th; if(th>.05)S.bal=false; const T=S.bal?0:th>=0?G+th*(.35+.65*th)*(ACRO.lift-G):G*(1+th), sp=S.v.length(); S.v.addScaledVector(up,T*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(.26+.008*sp)*dt)); if(sp>TUNE.vmax)S.v.setLength(TUNE.vmax);
+  const up=V(0,1,0).applyQuaternion(q), th=S.hop&&S.hop.m?0:k.th; if(th>.05)S.bal=false; const T=S.bal?0:th>=0?G+th*(.35+.65*th)*(ACRO.lift-G):I.sep?G+th*(.35-.65*th)*(ACRO.lift+G):G*(1+th), sp=S.v.length(); S.v.addScaledVector(up,T*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(.26+.008*sp)*dt)); if(sp>TUNE.vmax)S.v.setLength(TUNE.vmax);
   const g0=gap(S.p.x,S.p.y,S.p.z,RC); const gr=I.grip&&!(S.hop&&(S.hop.t>0||S.v.dot(normalAt(S.p,RC,V(0,0,0)))>0)); if(gr&&g0<2.6)S.v.addScaledVector(normalAt(S.p,RC,V(0,0,0)),-(15*(1-g0/2.6)+2)*dt); // ZL：近くの面が吸い寄せる
-  S.p.addScaledVector(S.v,dt); S.push=cl(T/ACRO.lift,0,1); S.wind.copy(up).negate(); S.side=1; S.Q.slerp(q,damp(26,dt)); S.fan.fill(T>.05?1:0); S.qa=S.tuck>0?.55:-.06;
+  S.p.addScaledVector(S.v,dt); S.push=cl(Math.abs(T)/ACRO.lift,0,1); S.wind.copy(up).multiplyScalar(T<0?1:-1); S.side=1; S.Q.slerp(q,damp(26,dt)); S.fan.fill(T>.05?1:T<-.05?-1:0); S.qa=S.tuck>0?.55:-.06; // I.sep（モード5）：ZLは力を抜くだけでなく、逆回転で機体の下へ押す
   const g=gap(S.p.x,S.p.y,S.p.z,RC), n=normalAt(S.p,RC,V(0,0,0)), vn=S.v.dot(n), fl=n.y>.55;
-  if(g<.7&&vn<.2&&S.tAir>.25&&(gr||(fl&&(S.bal||(up.y>.6&&vn>-7&&k.th<.1))))){ c.u.copy(up); c.f.copy(V(0,0,-1).applyQuaternion(q)); flat(c.f,c.u).normalize(); land(n,I.grip?(n.y<-.55?'F':'B'):null,I); return; }
+  if(g<(S.lq>0?.9:.7)&&vn<.2&&S.tAir>.25&&(gr||S.lq>0||(fl&&(S.bal||(up.y>.6&&vn>-7&&k.th<.1))))){ c.u.copy(up); c.f.copy(V(0,0,-1).applyQuaternion(q)); flat(c.f,c.u).normalize(); land(n,I.grip?(n.y<-.55?'F':'B'):null,I); return; }
   if(g<0){ S.p.addScaledVector(n,-g); if(vn<0){ S.v.addScaledVector(n,-1.35*vn); if(vn<-3)S.ev.push(['land',-vn]); } }
   S.gas=Math.min(SHOTS,S.gas+dt/5); }
 function rollBalls(){ const P=[0,1,2].map(i=>ballAt(i,S.qs[i],V(0,0,0))); if(S.bp) P.forEach((b,i)=>{ if(gap(b.x,b.y,b.z,RB)>.03)return; const d=b.clone().sub(S.bp[i]), n=normalAt(b,RB,V(0,0,0)); flat(d,n); const L=d.length(); if(L<1e-5||L>.8)return; const ax=n.cross(d).normalize(); S.roll[i].premultiply(new THREE.Quaternion().setFromAxisAngle(ax,L/BR)); }); S.bp=P; }
