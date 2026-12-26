@@ -7,7 +7,7 @@ const RINGD=RINGS.map(o=>under(o)?(x,y,z)=>{const dx=x-o.c.x,dy=y-o.c.y,dz=z-o.c
 STAGES.race={name:'レース',z:20,out:true,river:true,edge:230,top:160,marks:null,dist:[DIST_K[0],DIST_K[1],DIST_K[2],...KB.filter(o=>!/^g/.test(o.no)).map(boxD),...TREES.map(t=>(x,y,z)=>Math.min(Math.hypot(x-t[0],y-t[3],z-t[1])-t[2],Math.max(Math.hypot(x-t[0],z-t[1])-.38,y-t[3]))),...RINGD]};
 STAGES.kawara.out=STAGES.kawara.river=true;
 S.rc={next:0,run:false,t:0,last:0,laps:0,miss:0}; const isRace=()=>STG===STAGES.race; let rPrev=null;
-function raceReset(){ Object.assign(S.rc,{next:0,run:false,t:0,laps:0}); rPrev=null; }
+function raceReset(){ Object.assign(S.rc,{next:0,run:false,t:0,laps:0,mix:false}); rPrev=null; }
 /* 輪の面を、正しい向きで、輪の内側を通ったか */
 function raceTick(dt){ if(!isRace())return; const r=S.rc; if(r.run)r.t+=dt; if(rPrev){ const o=RINGS[r.next], a0=rPrev.clone().sub(o.c).dot(o.n), a1=S.p.clone().sub(o.c).dot(o.n); if(a0*a1<=0&&a0!==a1&&Math.abs(a0)<4&&Math.abs(a1)<4){ const h=rPrev.clone().lerp(S.p,a0/(a0-a1)).sub(o.c).length(); if(h<RR){ if(a1>a0){ if(r.next===0){ if(r.run){ r.last=r.t; r.laps++; S.ev.push(['lap',r.t]); } else S.ev.push(['go']); r.run=true; r.t=0; } else S.ev.push(['ring',r.next+1]); r.next=(r.next+1)%RINGS.length; } else S.ev.push(['back']); } else if(a1>a0&&h<RR+9)S.ev.push(['miss']); } } rPrev=(rPrev||V(0,0,0)).copy(S.p); }
 /* 墜落のあとは、最後にくぐった輪の先から、次の輪に向けて再開する */

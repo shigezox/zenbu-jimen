@@ -95,15 +95,19 @@ function air(dt,I,E){ S.tAir+=dt; const G=E.g, a=V(0,0,0), st=stick(I,Y1), has=s
 }
 /* アクロ：右スティックは「傾き」ではなく「回る速さ」。離しても傾いたままで、押す力はいつも機体の真上へ出る。
    左スティックは真ん中で重さと釣り合い、下げ切ると力ゼロ。st={x:横回転,y:前後回転,yaw:向き,th:力,level:水平に戻す} */
-const ACRO={roll:6.6,pitch:6.0,yaw:3.6,lift:21,tilt:22*D2R};
+const ACRO={roll:6.6,pitch:6.0,yaw:3.6,lift:21,tilt:22*D2R,rate:v=>curve(v),d1:.26,d2:.008,lv:9,q:26};
 const curve=v=>v*(.35+.65*v*v), _q=new THREE.Quaternion();
+/* 機体の重さ。100kg：ファンの力は300kgのときと同じまま、重さを3分の1にする。加速は重力の約6倍になり、回る速さと空気抵抗もリアルFPVに合わせる。
+   脚と噴射は、3倍だと跳びすぎ・飛びすぎるので控えめ */
+const KG={300:[{...TUNE},{...LEG},{...ACRO}], 100:[{gain:40,turn:60,brake:55,lift:54,airA:42,climb:11,boost:18},{v:4.5,a:40},{roll:11.7,pitch:11.7,yaw:8.8,lift:60,rate:v=>v*(.2+.8*Math.abs(v)),d1:.10,d2:.025,lv:14,q:45}]};
+function setKg(k){ S.kg=k; [TUNE,LEG,ACRO].forEach((o,i)=>Object.assign(o,KG[k][i])); } S.kg=300;
 function acroLook(q){ return V(0,Math.sin(ACRO.tilt),-Math.cos(ACRO.tilt)).applyQuaternion(q); }
 function acroAir(dt,I,E){ S.tAir+=dt; S.launch=null; const c=S.cam, k=I.st||{x:0,y:0,yaw:0,th:0}, G=E.g; if(!S.aq){ S.aq=frame(c.u,c.f,new THREE.Quaternion()); }
-  const q=S.aq, spin=(x,y,z,a)=>q.multiply(_q.setFromAxisAngle(_a.set(x,y,z),a)); spin(0,0,1,-curve(k.x)*ACRO.roll*dt); spin(1,0,0,-curve(k.y)*ACRO.pitch*dt); spin(0,1,0,-curve(k.yaw)*ACRO.yaw*dt); q.normalize();
-  if(k.level){ const f=V(0,0,-1).applyQuaternion(q); if(Math.hypot(f.x,f.z)<.2)f.copy(c.f); f.y=0; if(f.lengthSq()<.01)f.set(0,0,-1); q.slerp(frame(Y1,f.normalize(),new THREE.Quaternion()),damp(9,dt)); S.v.multiplyScalar(Math.exp(-1.2*dt)); }
-  const up=V(0,1,0).applyQuaternion(q), th=S.hop&&S.hop.m?0:k.th; if(th>.05)S.bal=false; const nz=normalAt(S.p,RC,V(0,0,0)), pull=I.sep&&I.grip&&gap(S.p.x,S.p.y,S.p.z,RC)<2.6&&S.v.dot(nz)<3&&up.dot(nz)<.5; const T=S.bal||pull?0:th>=0?G+th*(.35+.65*th)*(ACRO.lift-G):I.sep?G+th*(.35-.65*th)*(ACRO.lift+G):G*(1+th), sp=S.v.length(); S.v.addScaledVector(up,T*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(.26+.008*sp)*dt)); if(sp>TUNE.vmax)S.v.setLength(TUNE.vmax);
+  const q=S.aq, spin=(x,y,z,a)=>q.multiply(_q.setFromAxisAngle(_a.set(x,y,z),a)); spin(0,0,1,-ACRO.rate(k.x)*ACRO.roll*dt); spin(1,0,0,-ACRO.rate(k.y)*ACRO.pitch*dt); spin(0,1,0,-ACRO.rate(k.yaw)*ACRO.yaw*dt); q.normalize();
+  if(k.level){ const f=V(0,0,-1).applyQuaternion(q); if(Math.hypot(f.x,f.z)<.2)f.copy(c.f); f.y=0; if(f.lengthSq()<.01)f.set(0,0,-1); q.slerp(frame(Y1,f.normalize(),new THREE.Quaternion()),damp(ACRO.lv,dt)); S.v.multiplyScalar(Math.exp(-1.2*dt)); }
+  const up=V(0,1,0).applyQuaternion(q), th=S.hop&&S.hop.m?0:k.th; if(th>.05)S.bal=false; const nz=normalAt(S.p,RC,V(0,0,0)), pull=I.sep&&I.grip&&gap(S.p.x,S.p.y,S.p.z,RC)<2.6&&S.v.dot(nz)<3&&up.dot(nz)<.5; const T=S.bal||pull?0:th>=0?G+th*(.35+.65*th)*(ACRO.lift-G):I.sep?G+th*(.35-.65*th)*(ACRO.lift+G):G*(1+th), sp=S.v.length(); S.v.addScaledVector(up,T*dt); S.v.y-=G*dt; S.v.multiplyScalar(Math.exp(-(ACRO.d1+ACRO.d2*sp)*dt)); if(sp>TUNE.vmax)S.v.setLength(TUNE.vmax);
   const g0=gap(S.p.x,S.p.y,S.p.z,RC); const gr=I.grip&&!(S.hop&&(S.hop.t>0||S.v.dot(normalAt(S.p,RC,V(0,0,0)))>0)); if(gr&&g0<2.6)S.v.addScaledVector(normalAt(S.p,RC,V(0,0,0)),-(15*(1-g0/2.6)+2+(pull?G:0))*dt); // ZL：近くの面が吸い寄せる
-  S.p.addScaledVector(S.v,dt); S.push=cl(Math.abs(T)/ACRO.lift,0,1); S.wind.copy(up).multiplyScalar(T<0?1:-1); S.side=1; S.Q.slerp(q,damp(26,dt)); S.fan.fill(T>.05?1:T<-.05?-1:0); S.qa=S.tuck>0?.55:-.06; // I.sep（モード5）：ZLは力を抜くだけでなく、逆回転で機体の下へ押す
+  S.p.addScaledVector(S.v,dt); S.push=cl(Math.abs(T)/ACRO.lift,0,1); S.wind.copy(up).multiplyScalar(T<0?1:-1); S.side=1; S.Q.slerp(q,damp(ACRO.q,dt)); S.fan.fill(T>.05?1:T<-.05?-1:0); S.qa=S.tuck>0?.55:-.06; // I.sep（モード5）：ZLは力を抜くだけでなく、逆回転で機体の下へ押す
   const g=gap(S.p.x,S.p.y,S.p.z,RC), n=normalAt(S.p,RC,V(0,0,0)), vn=S.v.dot(n), fl=n.y>.55, ring=onRing();
   if(g<(S.lq>0&&fl?1.3:I.sep&&gr?1.6:.7)&&vn<(S.lq>0?1.5:.2)&&S.tAir>.25&&(gr||!ring&&(S.lq>0&&fl||(!I.sep||g<.15)&&fl&&(S.bal||(up.y>.6&&vn>-7&&k.th<.1))))){ c.u.copy(up); c.f.copy(V(0,0,-1).applyQuaternion(q)); flat(c.f,c.u).normalize(); land(n,I.grip?(n.y<-.55&&!ring&&!I.sep?'F':'B'):null,I); return; }
   if(g<0){ S.p.addScaledVector(n,-g); if(vn<0){ S.v.addScaledVector(n,-1.35*vn); if(vn<-3)S.ev.push(['land',-vn]); } }
